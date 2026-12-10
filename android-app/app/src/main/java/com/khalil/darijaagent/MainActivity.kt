@@ -223,7 +223,7 @@ private fun AgentHome() {
                     Button(onClick = { sendMessage(draft) }, enabled = !aiBusy) { Text(if (aiBusy) "..." else "إرسال") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(Modifier.weight(1f), onClick = {
+                    OutlinedButton(onClick = {
                         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA")
@@ -231,10 +231,10 @@ private fun AgentHome() {
                             putExtra(RecognizerIntent.EXTRA_PROMPT, "هضر معايا بالدارجة")
                         }
                         runCatching { voiceLauncher.launch(intent) }.onFailure { speechError = "خدمة التعرف على الصوت ما متوفراش فهاد الجهاز." }
-                    }) { Text("🎙️ هضر") }
+                    }, modifier = Modifier.weight(1f)) { Text("🎙️ هضر") }
                     OutlinedButton(Modifier.weight(1f), onClick = {
                         messages.lastOrNull { !it.fromUser }?.text?.let { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "agent_reply") }
-                    }) { Text("🔊 سمع الجواب") }
+                    }, modifier = Modifier.weight(1f)) { Text("🔊 سمع الجواب") }
                 }
                 Divider(color = Color(0xFF30415A))
                 Text("المحادثة بالذكاء الاصطناعي محلية. البحث والتحكم فالتطبيقات والمحافظ مازال ما مدمجينش.", color = Color(0xFF9FB0C8), fontSize = 11.sp)
