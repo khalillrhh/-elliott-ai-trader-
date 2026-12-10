@@ -1,7 +1,11 @@
 package com.khalil.darijaagent
 
+import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
@@ -9,34 +13,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,8 +27,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 
 data class ChatMessage(val fromUser: Boolean, val text: String)
@@ -57,187 +45,200 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val MODEL_URL = "https://huggingface.co/litert-community/Qwen2-0.5B-Instruct/resolve/main/Qwen2_0.5B_Instruct.litertlm"
+private const val MODEL_FILE = "Qwen2_0.5B_Instruct.litertlm"
+private const val MODEL_SIZE = 647L * 1024L * 1024L
+
 @Composable
 private fun AgentHome() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("darija_agent", 0) }
+    val modelFile = remember { File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), MODEL_FILE) }
+    val ai = remember { LocalAiEngine(context) }
     val messages = remember {
         mutableStateListOf<ChatMessage>().apply {
-            val raw = prefs.getString("messages", null)
-            if (!raw.isNullOrBlank()) {
-                runCatching {
-                    val array = JSONArray(raw)
+            runCatching {
+                val saved = prefs.getString("messages", null)
+                if (!saved.isNullOrBlank()) {
+                    val array = JSONArray(saved)
                     for (i in 0 until array.length()) {
                         val item = array.getJSONObject(i)
                         add(ChatMessage(item.optBoolean("user"), item.optString("text")))
                     }
                 }
             }
-            if (isEmpty()) add(ChatMessage(false, "سلام! أنا مساعدك الذكي. تقدر تكتب ليا أو تضغط على الميكروفون وتهضر بالدارجة. هادي نسخة أولية، والذكاء الاصطناعي المحلي وربط الأدوات مازال غادي نزيدوه بالتدريج."))
+            if (isEmpty()) add(ChatMessage(false, "سلام! حمّل نموذج الذكاء الاصطناعي مرة وحدة، ومن بعد تقدر تهضر معايا حتى بلا إنترنت."))
         }
     }
     var draft by remember { mutableStateOf("") }
     var speechError by remember { mutableStateOf<String?>(null) }
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
-
-    DisposableEffect(context) {
-        val engine = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val result = tts?.setLanguage(Locale("ar", "MA"))
-                if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts?.setLanguage(Locale("ar"))
-                }
-            }
-        }
-        tts = engine
-        onDispose {
-            engine.stop()
-            engine.shutdown()
-            tts = null
-        }
-    }
+    var aiReady by remember { mutableStateOf(false) }
+    var aiBusy by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
+    var aiStatus by remember { mutableStateOf(if (modelFile.exists() && modelFile.length() > 100_000_000L) "النموذج موجود؛ جاري التحضير..." else "خاص تحميل نموذج AI أولاً") }
 
     fun persist() {
         val array = JSONArray()
-        messages.forEach { message ->
-            array.put(JSONObject().put("user", message.fromUser).put("text", message.text))
-        }
+        messages.forEach { array.put(JSONObject().put("user", it.fromUser).put("text", it.text)) }
         prefs.edit().putString("messages", array.toString()).apply()
     }
 
-    fun sendMessage(text: String) {
-        val clean = text.trim()
-        if (clean.isEmpty()) return
-        messages.add(ChatMessage(true, clean))
-        val answer = when {
-            clean.contains("سلام") || clean.contains("salam", true) ->
-                "وعليكم السلام! مرحبا بيك. قول ليا شنو بغيتي ندير ليك."
-            clean.contains("شنو تقدر") || clean.contains("اش كتقدر") ->
-                "دابا هاد النسخة كتجرب الكتابة والصوت وحفظ المحادثة. البحث فالويب، فهم الفيديوهات، والتحكم فالتطبيقات وربط المحافظ غادي نضيفوهم من بعد مع الصلاحيات والحماية."
-            else ->
-                "وصلاتني رسالتك: «$clean». هاد النسخة التجريبية مازال ما مربوطةش بمحرك AI، لذلك ما غاديش ندّعي أنني فهمت أو نفذت مهمة خارج التطبيق. المرحلة الجاية هي ربط نموذج صغير مناسب لذاكرة 4GB."
+    fun loadModel() {
+        aiStatus = "كنوجد النموذج... أول تشغيل يقدر ياخذ شوية الوقت"
+        ai.load(modelFile) { result ->
+            result.onSuccess { aiReady = true; aiStatus = "الذكاء الاصطناعي واجد • كيخدم محلياً" }
+                .onFailure { aiReady = false; aiStatus = "تعذر تشغيل النموذج: ${it.message ?: "خطأ غير معروف"}" }
         }
-        messages.add(ChatMessage(false, answer))
-        draft = ""
-        persist()
     }
 
-    val voiceLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!spoken.isNullOrBlank()) {
-            speechError = null
-            sendMessage(spoken)
-        } else if (result.resultCode == android.app.Activity.RESULT_OK) {
-            speechError = "ما وصلني حتى كلام واضح. عاود جرب."
+    DisposableEffect(ai) { onDispose { ai.close() } }
+    DisposableEffect(context) {
+        val engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) tts?.setLanguage(Locale("ar", "MA"))
         }
+        tts = engine
+        onDispose { engine.stop(); engine.shutdown(); tts = null }
+    }
+
+    LaunchedEffect(Unit) {
+        if (modelFile.exists() && modelFile.length() > 100_000_000L) loadModel()
+    }
+
+    fun downloadModel() {
+        if (downloading) return
+        val free = modelFile.parentFile?.usableSpace ?: 0L
+        if (free < MODEL_SIZE + 300L * 1024L * 1024L) {
+            aiStatus = "المساحة غير كافية. خاص تقريباً 1 GB فارغة."
+            return
+        }
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val request = DownloadManager.Request(Uri.parse(MODEL_URL))
+            .setTitle("نموذج مساعدي الذكي")
+            .setDescription("تحميل نموذج ذكاء اصطناعي محلي")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(false)
+            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, MODEL_FILE)
+        val id = runCatching { manager.enqueue(request) }.getOrElse {
+            aiStatus = "تعذر بدء التحميل: ${it.message}"; return
+        }
+        downloading = true
+        aiStatus = "تحميل نموذج AI (حوالي 647 MB)... استعمل Wi-Fi"
+        scope.launch {
+            var done = false
+            while (!done) {
+                val cursor = withContext(Dispatchers.IO) { manager.query(DownloadManager.Query().setFilterById(id)) }
+                cursor.use { c ->
+                    if (c != null && c.moveToFirst()) {
+                        val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                        val got = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                        val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                        if (total > 0) progress = (got.toFloat() / total).coerceIn(0f, 1f)
+                        when (status) {
+                            DownloadManager.STATUS_SUCCESSFUL -> {
+                                done = true; downloading = false
+                                if (modelFile.exists() && modelFile.length() > 100_000_000L) loadModel()
+                                else aiStatus = "الملف اللي تحمّل ناقص. عاود التحميل."
+                            }
+                            DownloadManager.STATUS_FAILED -> {
+                                done = true; downloading = false
+                                val reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                                aiStatus = "فشل التحميل (رمز $reason). تحقق من الإنترنت والمساحة."
+                            }
+                            else -> {
+                                val pct = if (total > 0) got * 100L / total else 0
+                                aiStatus = "تحميل نموذج AI... $pct%"
+                            }
+                        }
+                    } else { done = true; downloading = false; aiStatus = "تعذر تتبع التحميل. عاود المحاولة." }
+                }
+                if (!done) delay(1000)
+            }
+        }
+    }
+
+    fun sendMessage(raw: String) {
+        val prompt = raw.trim()
+        if (prompt.isEmpty() || aiBusy) return
+        messages.add(ChatMessage(true, prompt)); draft = ""; persist()
+        if (!aiReady) {
+            messages.add(ChatMessage(false, "حمّل نموذج AI الأول من الزر اللي فوق، ومن بعد نقدر نجاوبك محلياً."))
+            persist(); return
+        }
+        aiBusy = true
+        ai.send(prompt) { result ->
+            aiBusy = false
+            messages.add(ChatMessage(false, result.getOrElse { "وقع خطأ: ${it.message ?: "حاول مرة أخرى"}" }))
+            persist()
+        }
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) { speechError = null; sendMessage(spoken) }
+        else if (result.resultCode == android.app.Activity.RESULT_OK) speechError = "ما وصلني حتى كلام واضح. عاود جرب."
     }
 
     MaterialTheme {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = Color(0xFF0B1220)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        Surface(Modifier.fillMaxSize(), color = Color(0xFF0B1220)) {
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Column {
                     Text("مساعدي الذكي", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    Text("نسخة Android التجريبية • الدارجة المغربية", color = Color(0xFF9FB0C8), fontSize = 13.sp)
+                    Text("AI محلي • الدارجة المغربية • بلا API مدفوع", color = Color(0xFF9FB0C8), fontSize = 13.sp)
                 }
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("حالة الجهاز", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("RAM: 4 GB • وضع خفيف", color = Color(0xFFB9C8DC), fontSize = 13.sp)
-                        Text("النموذج المحلي: غير محمّل بعد", color = Color(0xFFFFD28A), fontSize = 13.sp)
-                        Text("ما غادي نحملو حتى نموذج حتى نتأكدو من المساحة المتوفرة.", color = Color(0xFF9FB0C8), fontSize = 12.sp)
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("حالة الذكاء الاصطناعي", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(aiStatus, color = if (aiReady) Color(0xFF9FE3B0) else Color(0xFFFFD28A), fontSize = 12.sp)
+                        if (downloading) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        if (!aiReady && !downloading) {
+                            Button(onClick = { if (modelFile.exists() && modelFile.length() > 100_000_000L) loadModel() else downloadModel() }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (modelFile.exists()) "تشغيل نموذج AI" else "تحميل نموذج AI (647 MB)")
+                            }
+                        }
+                        Text("أول تحميل خاصو إنترنت. من بعد، المحادثة كتخدم بلا إنترنت. النموذج صغير وجودة الدارجة كتختلف حسب الهاتف.", color = Color(0xFF9FB0C8), fontSize = 11.sp)
                     }
                 }
                 Text("المحادثة", color = Color.White, fontWeight = FontWeight.Bold)
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(messages) { message ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (message.fromUser) Arrangement.Start else Arrangement.End
-                        ) {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(0.90f),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (message.fromUser) Color(0xFF24466B) else Color(0xFF1A293D)
-                                ),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text(
-                                    message.text,
-                                    modifier = Modifier.padding(12.dp),
-                                    color = Color.White,
-                                    fontSize = 14.sp
-                                )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.Start else Arrangement.End) {
+                            Card(Modifier.fillMaxWidth(0.90f), colors = CardDefaults.cardColors(containerColor = if (message.fromUser) Color(0xFF24466B) else Color(0xFF1A293D)), shape = RoundedCornerShape(14.dp)) {
+                                Text(message.text, Modifier.padding(12.dp), color = Color.White, fontSize = 14.sp)
                             }
                         }
                     }
                 }
                 if (speechError != null) Text(speechError!!, color = Color(0xFFFFB4AB), fontSize = 12.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
+                        value = draft, onValueChange = { draft = it },
                         modifier = Modifier.weight(1f).background(Color(0xFF17243A), RoundedCornerShape(12.dp)).padding(14.dp),
                         textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
-                        decorationBox = { inner ->
-                            if (draft.isEmpty()) Text("كتب ليا هنا...", color = Color(0xFF8192AA), fontSize = 14.sp)
-                            inner()
-                        }
+                        decorationBox = { inner -> if (draft.isEmpty()) Text("كتب ليا هنا...", color = Color(0xFF8192AA)); inner() }
                     )
-                    Button(onClick = { sendMessage(draft) }) { Text("إرسال") }
+                    Button(onClick = { sendMessage(draft) }, enabled = !aiBusy) { Text(if (aiBusy) "..." else "إرسال") }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA")
-                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-MA")
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, "هضر معايا بالدارجة")
-                            }
-                            runCatching { voiceLauncher.launch(intent) }
-                                .onFailure { speechError = "خدمة التعرف على الصوت ما متوفراش فهاد الجهاز." }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(Modifier.weight(1f), onClick = {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-MA")
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-MA")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "هضر معايا بالدارجة")
                         }
-                    ) { Text("🎙️ هضر") }
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            val lastReply = messages.lastOrNull { !it.fromUser }?.text
-                            if (!lastReply.isNullOrBlank()) {
-                                tts?.speak(lastReply, TextToSpeech.QUEUE_FLUSH, null, "agent_reply")
-                            }
-                        }
-                    ) { Text("🔊 سمع الجواب") }
+                        runCatching { voiceLauncher.launch(intent) }.onFailure { speechError = "خدمة التعرف على الصوت ما متوفراش فهاد الجهاز." }
+                    }) { Text("🎙️ هضر") }
+                    OutlinedButton(Modifier.weight(1f), onClick = {
+                        messages.lastOrNull { !it.fromUser }?.text?.let { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "agent_reply") }
+                    }) { Text("🔊 سمع الجواب") }
                 }
                 Divider(color = Color(0xFF30415A))
-                Text(
-                    "قريباً: AI محلي • البحث • فهم الفيديو • مهام الهاتف • مراقبة المحافظ (قراءة فقط)",
-                    color = Color(0xFF9FB0C8),
-                    fontSize = 11.sp
-                )
-                Text(
-                    "الحماية: لا مفاتيح سرية ولا تحويلات أو صفقات حقيقية بلا تأكيد منفصل منك.",
-                    color = Color(0xFFFFD28A),
-                    fontSize = 11.sp
-                )
+                Text("المحادثة بالذكاء الاصطناعي محلية. البحث والتحكم فالتطبيقات والمحافظ مازال ما مدمجينش.", color = Color(0xFF9FB0C8), fontSize = 11.sp)
+                Text("ما تشاركش كلمات السر أو مفاتيح المحافظ. لا معاملات مالية بلا تأكيد منفصل.", color = Color(0xFFFFD28A), fontSize = 11.sp)
             }
         }
     }
