@@ -1,27 +1,27 @@
-# مساعدي الذكي — Android MVP
+# مساعدي الذكي — Android MVP with on-device AI
 
-نسخة أولية native Android مكتوبة بـ Kotlin و Jetpack Compose.
+## AI engine
+- Google LiteRT-LM Android runtime (0.16.1).
+- Qwen2-0.5B-Instruct LiteRT-LM model, Apache-2.0.
+- Model is downloaded by the user from Hugging Face into app-specific storage (about 647 MB); it is not bundled in the APK.
+- After the first successful model download, text generation runs locally and does not send chat prompts to a server.
+- CPU backend is selected for broad compatibility. Actual speed and Arabic/Darija quality depend on the handset; 0.5B is a compact model, not a frontier assistant.
+- Download needs internet and roughly 1 GB of free space for model plus runtime overhead.
 
-## الموجود حالياً
-- واجهة محادثة عربية RTL.
-- إدخال النص وإرسال الرسائل.
-- إدخال صوتي عبر خدمة التعرف على الكلام المتوفرة في الجهاز (قد تحتاج اتصالاً أو تطبيقاً داعماً).
-- قراءة آخر جواب بصوت Android Text-to-Speech إذا كان الصوت العربي متوفراً.
-- حفظ سجل المحادثة محلياً داخل التطبيق.
-- توضيح حالة الذاكرة والنموذج.
+## App features in this build
+- Arabic RTL chat interface and local chat history.
+- Voice input via the Android speech recognizer (availability and offline behavior depend on installed speech services).
+- Android text-to-speech for replies where Arabic voice data is installed.
+- In-app model download progress and local AI initialization.
 
-## غير موجود بعد
-- لا يوجد نموذج لغوي مدمج أو تنزيل GGUF بعد.
-- لا يوجد تحكم في التطبيقات أو Accessibility Service.
-- لا يوجد بحث ويب أو تحليل فيديو أو اتصال بمحافظ.
-- لا توجد صفقات أو تحويلات مالية.
+## Not implemented
+- Web search, video understanding, app automation/accessibility service, background always-listening, wallet tracking, and trading.
+- No seed phrases/private keys are requested or stored; no financial transactions are executed.
 
-## البناء
-من مجلد `android-app`:
+## Build
+From this directory:
 ```bash
 gradle :app:assembleDebug
 ```
-الناتج:
+APK:
 `app/build/outputs/apk/debug/app-debug.apk`
-
-الحد الأدنى Android 8.0 (API 26)، والبناء مخصص لـ arm64/الأجهزة المعتادة عبر Gradle. لا يتم تضمين نموذج AI داخل APK.
