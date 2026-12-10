@@ -232,7 +232,7 @@ private fun AgentHome() {
                         }
                         runCatching { voiceLauncher.launch(intent) }.onFailure { speechError = "خدمة التعرف على الصوت ما متوفراش فهاد الجهاز." }
                     }, modifier = Modifier.weight(1f)) { Text("🎙️ هضر") }
-                    OutlinedButton(Modifier.weight(1f), onClick = {
+                    OutlinedButton(onClick = {
                         messages.lastOrNull { !it.fromUser }?.text?.let { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "agent_reply") }
                     }, modifier = Modifier.weight(1f)) { Text("🔊 سمع الجواب") }
                 }
