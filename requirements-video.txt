@@ -1,0 +1,2 @@
+# Optional transcription; FFmpeg must be installed separately.
+faster-whisper>=1.0
