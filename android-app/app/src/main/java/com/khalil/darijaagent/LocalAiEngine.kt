@@ -63,7 +63,7 @@ class LocalAiEngine(context: Context) {
         executor.execute {
             try {
                 val active = conversation ?: error("حمّل نموذج الذكاء الاصطناعي الأول.")
-                val response = active.sendMessage(prompt).text
+                val response = active.sendMessage(prompt).toString()
                 val cleaned = response.trim().ifBlank { "ما قدرتش نولد جواب. جرب بصياغة أخرى." }
                 main.post { onResult(Result.success(cleaned)) }
             } catch (t: Throwable) {
