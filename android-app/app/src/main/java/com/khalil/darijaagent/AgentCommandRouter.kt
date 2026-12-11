@@ -54,7 +54,7 @@ object AgentCommandRouter {
             else AgentRoute.Click(target)
         }
 
-        val typePrefixes = listOf("كتب ", "كتب ليا ", "دخل النص ", "كتب النص ", "type ", "saisis ")
+        val typePrefixes = listOf("كتب ليا ", "كتب النص ", "دخل النص ", "كتب ", "type ", "saisis ")
         val typePrefix = typePrefixes.firstOrNull { s.startsWith(it) }
         if (typePrefix != null) {
             val value = raw.trim().substringAfter(typePrefix, "").trim()
