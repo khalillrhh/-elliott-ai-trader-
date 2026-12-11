@@ -25,15 +25,15 @@ class AgentAccessibilityService : AccessibilityService() {
             val label = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
             if (pkg.equals(labelOrPackage, true) || label?.equals(labelOrPackage, true) == true) {
                 val launch = pm.getLaunchIntentForPackage(pkg) ?: return "ما لقيتش طريقة لفتح هاد التطبيق."
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch)
-                return "كنحل التطبيق $label."
+                return runCatching { launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); "طلبت من Android يفتح $label." }
+                    .getOrElse { "فشل فتح التطبيق: ${it.message ?: "خطأ غير معروف"}" }
             }
         }
         return "هاد التطبيق ما مختارش فالقائمة المسموح بها."
     }
 
-    fun goBack(): String { performGlobalAction(GLOBAL_ACTION_BACK); return "رجعت للور." }
-    fun goHome(): String { performGlobalAction(GLOBAL_ACTION_HOME); return "مشيت للشاشة الرئيسية." }
+    fun goBack(): String { val ok = performGlobalAction(GLOBAL_ACTION_BACK); return if (ok) "رجعت للور." else "Android ما قدرش ينفذ الرجوع دابا." }
+    fun goHome(): String { val ok = performGlobalAction(GLOBAL_ACTION_HOME); return if (ok) "مشيت للشاشة الرئيسية." else "Android ما قدرش يرجعك للرئيسية." }
 
     fun scroll(forward: Boolean): String {
         val root = rootInActiveWindow ?: return "ما قدرتش نوصل لعناصر الشاشة."
