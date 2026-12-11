@@ -43,9 +43,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { AgentHome() }
-        if (pendingSensitive != null) {
-            AlertDialog(onDismissRequest = { pendingSensitive = null }, title = { Text("تأكيد عملية حساسة") }, text = { Text("واش متأكد بغيتي تنفذ هاد الأمر؟ " + pendingSensitive) }, confirmButton = { TextButton(onClick = { val task = pendingSensitive; pendingSensitive = null; if (task != null) sendMessage(task, true) }) { Text("تأكيد") } }, dismissButton = { TextButton(onClick = { pendingSensitive = null }) { Text("إلغاء") } })
-        }
     }
 }
 
@@ -276,6 +273,9 @@ private fun AgentHome() {
                 Divider(color = Color(0xFF30415A))
                 Text("التحكم محدود بالتطبيقات المختارة وبما تسمح به واجهة Android.", color = Color(0xFF9FB0C8), fontSize = 11.sp)
                 Text("ما تشاركش كلمات السر أو مفاتيح المحافظ. لا معاملات مالية بلا تأكيد منفصل.", color = Color(0xFFFFD28A), fontSize = 11.sp)
+                if (pendingSensitive != null) {
+                    AlertDialog(onDismissRequest = { pendingSensitive = null }, title = { Text("تأكيد عملية حساسة") }, text = { Text("واش متأكد بغيتي تنفذ هاد الأمر؟ " + pendingSensitive) }, confirmButton = { TextButton(onClick = { val task = pendingSensitive; pendingSensitive = null; if (task != null) sendMessage(task, true) }) { Text("تأكيد") } }, dismissButton = { TextButton(onClick = { pendingSensitive = null }) { Text("إلغاء") } })
+                }
             }
         }
     }
