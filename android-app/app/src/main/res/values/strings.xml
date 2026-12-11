@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">مساعدي الذكي</string>
+    <string name="accessibility_service_description">خدمة اختيارية للتحكم الصوتي في التطبيقات التي يحددها المستخدم. تقرأ عناصر الواجهة الظاهرة لتنفيذ أوامر المستخدم، ولا تقرأ كلمات المرور أو تنفذ عمليات مالية.</string>
 </resources>
