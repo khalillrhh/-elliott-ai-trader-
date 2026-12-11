@@ -168,20 +168,31 @@ private fun AgentHome() {
         val prompt = raw.trim()
         val sensitive = listOf("صيفط", "رسل", "حذف", "مسح", "نشر", "شري", "شراء", "خلص", "دفع", "تداول", "بيع", "سحب")
         if (!confirmed && sensitive.any { prompt.contains(it, true) }) { pendingSensitive = prompt; return }
-        val service = AgentAccessibilityService.instance
-        if (service != null) {
-            val p = prompt.trim(); val low = p.lowercase()
-            val reply = when {
-                low.startsWith("حل ") || low.startsWith("افتح ") -> service.openSelectedApp(p.substringAfter(" ").trim())
-                low == "رجع للور" || low == "رجعني" || low == "back" -> service.goBack()
-                low == "الرئيسية" || low == "home" -> service.goHome()
-                low == "هبط" || low == "نزل" -> service.scroll(true)
-                low == "طلع" -> service.scroll(false)
-                low.startsWith("ضغط على ") -> service.clickVisibleText(p.substringAfter("على ").trim())
-                low.startsWith("كتب ") -> service.typeText(p.removePrefix("كتب ").trim())
-                else -> null
+        val route = AgentCommandRouter.route(prompt)
+        if (route is AgentRoute.Clarify || route !is AgentRoute.NotADeviceCommand) {
+            messages.add(ChatMessage(true, prompt))
+            val service = AgentAccessibilityService.instance
+            val reply = when (route) {
+                is AgentRoute.Clarify -> route.question
+                else -> if (service == null) {
+                    "فهمت أنك باغي أمر فالهاتف، ولكن خدمة التحكم ما مفعلاش. فعّل Accessibility من الإعدادات، وتأكد أن التطبيق داخل اللائحة المختارة."
+                } else when (route) {
+                    is AgentRoute.OpenApp -> service.openSelectedApp(route.appName)
+                    AgentRoute.Back -> service.goBack()
+                    AgentRoute.Home -> service.goHome()
+                    AgentRoute.ScrollDown -> service.scroll(true)
+                    AgentRoute.ScrollUp -> service.scroll(false)
+                    is AgentRoute.Click -> service.clickVisibleText(route.label)
+                    is AgentRoute.Type -> service.typeText(route.value)
+                    else -> "ما فهمتش الأمر. عاود شرحو ليا بطريقة أخرى."
+                }
             }
-            if (reply != null) { messages.add(ChatMessage(true, prompt)); messages.add(ChatMessage(false, reply)); draft = ""; persist(); return }
+            messages.add(ChatMessage(false, reply)); draft = ""; persist(); return
+        }
+        if (confirmed) {
+            messages.add(ChatMessage(true, prompt))
+            messages.add(ChatMessage(false, "التأكيد ديالك وصل، ولكن هاد العملية الحساسة ما عندهاش موصل تنفيذ آمن فهاد النسخة. ما نفذت حتى إرسال أو حذف أو دفع أو تداول."))
+            draft = ""; persist(); return
         }
         if (prompt.isEmpty() || aiBusy) return
         messages.add(ChatMessage(true, prompt)); draft = ""; persist()
@@ -207,8 +218,8 @@ private fun AgentHome() {
         Surface(Modifier.fillMaxSize(), color = Color(0xFF0B1220)) {
             Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Column {
-                    Text("مساعدي الذكي", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    Text("AI محلي • الدارجة المغربية • بلا API مدفوع", color = Color(0xFF9FB0C8), fontSize = 13.sp)
+                    Text("مساعدي الذكي", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text("صوتك هو الأمر • كنفهمو الدارجة خطوة بخطوة", color = Color(0xFFB8C5DA), fontSize = 13.sp)
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A)), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -236,7 +247,7 @@ private fun AgentHome() {
                         Text("أوامر صوتية: حل [التطبيق]، رجع للور، هبط، طلع، ضغط على [النص]، كتب [النص].", color = Color(0xFF9FB0C8), fontSize = 11.sp)
                     }
                 }
-                Text("المحادثة", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("المحادثة", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(messages) { message ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.Start else Arrangement.End) {
