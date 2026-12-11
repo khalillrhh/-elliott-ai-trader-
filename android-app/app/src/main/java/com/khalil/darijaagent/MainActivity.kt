@@ -3,6 +3,7 @@ package com.khalil.darijaagent
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -42,6 +43,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { AgentHome() }
+        if (pendingSensitive != null) {
+            AlertDialog(onDismissRequest = { pendingSensitive = null }, title = { Text("تأكيد عملية حساسة") }, text = { Text("واش متأكد بغيتي تنفذ هاد الأمر؟ " + pendingSensitive) }, confirmButton = { TextButton(onClick = { val task = pendingSensitive; pendingSensitive = null; if (task != null) sendMessage(task, true) }) { Text("تأكيد") } }, dismissButton = { TextButton(onClick = { pendingSensitive = null }) { Text("إلغاء") } })
+        }
     }
 }
 
@@ -76,6 +80,9 @@ private fun AgentHome() {
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     var aiReady by remember { mutableStateOf(false) }
     var aiBusy by remember { mutableStateOf(false) }
+    var packageEntry by remember { mutableStateOf("") }
+    var selectedApps by remember { mutableStateOf(prefs.getStringSet(AgentAccessibilityService.KEY_SELECTED, emptySet()).orEmpty().toSet()) }
+    var pendingSensitive by remember { mutableStateOf<String?>(null) }
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
     var aiStatus by remember { mutableStateOf(if (modelFile.exists() && modelFile.length() > 100_000_000L) "النموذج موجود؛ جاري التحضير..." else "خاص تحميل نموذج AI أولاً") }
@@ -160,8 +167,25 @@ private fun AgentHome() {
         }
     }
 
-    fun sendMessage(raw: String) {
+    fun sendMessage(raw: String, confirmed: Boolean = false) {
         val prompt = raw.trim()
+        val sensitive = listOf("صيفط", "رسل", "حذف", "مسح", "نشر", "شري", "شراء", "خلص", "دفع", "تداول", "بيع", "سحب")
+        if (!confirmed && sensitive.any { prompt.contains(it, true) }) { pendingSensitive = prompt; return }
+        val service = AgentAccessibilityService.instance
+        if (service != null) {
+            val p = prompt.trim(); val low = p.lowercase()
+            val reply = when {
+                low.startsWith("حل ") || low.startsWith("افتح ") -> service.openSelectedApp(p.substringAfter(" ").trim())
+                low == "رجع للور" || low == "رجعني" || low == "back" -> service.goBack()
+                low == "الرئيسية" || low == "home" -> service.goHome()
+                low == "هبط" || low == "نزل" -> service.scroll(true)
+                low == "طلع" -> service.scroll(false)
+                low.startsWith("ضغط على ") -> service.clickVisibleText(p.substringAfter("على ").trim())
+                low.startsWith("كتب ") -> service.typeText(p.removePrefix("كتب ").trim())
+                else -> null
+            }
+            if (reply != null) { messages.add(ChatMessage(true, prompt)); messages.add(ChatMessage(false, reply)); draft = ""; persist(); return }
+        }
         if (prompt.isEmpty() || aiBusy) return
         messages.add(ChatMessage(true, prompt)); draft = ""; persist()
         if (!aiReady) {
@@ -202,6 +226,19 @@ private fun AgentHome() {
                         Text("أول تحميل خاصو إنترنت. من بعد، المحادثة كتخدم بلا إنترنت. النموذج صغير وجودة الدارجة كتختلف حسب الهاتف.", color = Color(0xFF9FB0C8), fontSize = 11.sp)
                     }
                 }
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF17243A))) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("التحكم فالتطبيقات المختارة", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(if (AgentAccessibilityService.instance != null) "الخدمة مفعلة" else "خاص تفعيل Accessibility يدوياً", color = Color(0xFFFFD28A), fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            BasicTextField(value = packageEntry, onValueChange = { packageEntry = it }, modifier = Modifier.weight(1f).background(Color(0xFF0B1220), RoundedCornerShape(8.dp)).padding(10.dp), textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 12.sp), decorationBox = { inner -> if (packageEntry.isEmpty()) Text("Package ديال التطبيق", color = Color.Gray); inner() })
+                            Button(onClick = { val pkg = packageEntry.trim(); if (pkg.isNotEmpty()) { selectedApps = selectedApps + pkg; prefs.edit().putStringSet(AgentAccessibilityService.KEY_SELECTED, selectedApps).apply(); packageEntry = "" } }) { Text("إضافة") }
+                        }
+                        Text("التطبيقات المسموح بها: " + selectedApps.joinToString().ifBlank { "مازال والو" }, color = Color(0xFF9FB0C8), fontSize = 10.sp)
+                        OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, modifier = Modifier.fillMaxWidth()) { Text("تفعيل خدمة التحكم") }
+                        Text("أوامر صوتية: حل [التطبيق]، رجع للور، هبط، طلع، ضغط على [النص]، كتب [النص].", color = Color(0xFF9FB0C8), fontSize = 11.sp)
+                    }
+                }
                 Text("المحادثة", color = Color.White, fontWeight = FontWeight.Bold)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(messages) { message ->
@@ -237,7 +274,7 @@ private fun AgentHome() {
                     }, modifier = Modifier.weight(1f)) { Text("🔊 سمع الجواب") }
                 }
                 Divider(color = Color(0xFF30415A))
-                Text("المحادثة بالذكاء الاصطناعي محلية. البحث والتحكم فالتطبيقات والمحافظ مازال ما مدمجينش.", color = Color(0xFF9FB0C8), fontSize = 11.sp)
+                Text("التحكم محدود بالتطبيقات المختارة وبما تسمح به واجهة Android.", color = Color(0xFF9FB0C8), fontSize = 11.sp)
                 Text("ما تشاركش كلمات السر أو مفاتيح المحافظ. لا معاملات مالية بلا تأكيد منفصل.", color = Color(0xFFFFD28A), fontSize = 11.sp)
             }
         }
