@@ -13,6 +13,8 @@ class AgentAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
     override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
 
+    private fun currentAppAllowed(): Boolean = allowed(rootInActiveWindow?.packageName?.toString())
+
     private fun allowed(pkg: String?): Boolean {
         if (pkg.isNullOrBlank() || pkg == applicationContext.packageName) return false
         return pkg in getSharedPreferences(PREFS, MODE_PRIVATE).getStringSet(KEY_SELECTED, emptySet()).orEmpty()
@@ -32,8 +34,8 @@ class AgentAccessibilityService : AccessibilityService() {
         return "هاد التطبيق ما مختارش فالقائمة المسموح بها."
     }
 
-    fun goBack(): String { val ok = performGlobalAction(GLOBAL_ACTION_BACK); return if (ok) "رجعت للور." else "Android ما قدرش ينفذ الرجوع دابا." }
-    fun goHome(): String { val ok = performGlobalAction(GLOBAL_ACTION_HOME); return if (ok) "مشيت للشاشة الرئيسية." else "Android ما قدرش يرجعك للرئيسية." }
+    fun goBack(): String { if (!currentAppAllowed()) return "التحكم مسموح غير فالتطبيقات اللي اخترتي. حل تطبيقاً من اللائحة أولاً."; val ok = performGlobalAction(GLOBAL_ACTION_BACK); return if (ok) "رجعت للور." else "Android ما قدرش ينفذ الرجوع دابا." }
+    fun goHome(): String { if (!currentAppAllowed()) return "التحكم مسموح غير فالتطبيقات اللي اخترتي. حل تطبيقاً من اللائحة أولاً."; val ok = performGlobalAction(GLOBAL_ACTION_HOME); return if (ok) "مشيت للشاشة الرئيسية." else "Android ما قدرش يرجعك للرئيسية." }
 
     fun scroll(forward: Boolean): String {
         val root = rootInActiveWindow ?: return "ما قدرتش نوصل لعناصر الشاشة."
